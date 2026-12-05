@@ -1,0 +1,50 @@
+name: GitOps Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+      - master
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  validate:
+    name: Validate Manifests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Kustomize
+        uses: azure/setup-kustomize@v5
+        with:
+          kustomize-version: 'latest'
+
+      - name: Setup Kubeconform
+        uses: yannh/setup-kubeconform@v3
+        with:
+          version: 'v0.6.7'
+
+      - name: Run Kustomize and Validate Environments
+        run: |
+          set -e
+          
+          # Liste des environnements ou overlays à valider
+          OVERLAYS=("apps/web-api/overlays/staging" "apps/web-api/overlays/production")
+          
+          for overlay in "${OVERLAYS[@]}"; do
+            echo "Validating overlay : $overlay"
+            kustomize build "$overlay" | kubeconform -strict -summary -kubernetes-version 1.30.0
+          done
+
+      - name: Run Trivy Security Scan on Manifests
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'config'
+          scan-ref: '.'
+          exit-code: '1'
+          severity: 'CRITICAL,HIGH'
