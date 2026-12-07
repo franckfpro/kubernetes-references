@@ -66,6 +66,15 @@ Référentiel personnel de connaissances et de procédures Kubernetes.
 - ./11-vibe-infra:
     - [[guide_pratique_vibe_coding_d_infrastructure_avec_kubernetes]]
 
+- ./12-resumes-videos:
+    - [[Kubernetes-Explained-in-6-Minutes-k8s-Architecture]]
+    - [[Kubernetes-High-Availability-HA-Explained-Control-Plane-etcd-Production-Best-Practices]]
+    - [[Kubernetes-in-Manufacturing-A-Secret-to-Success-Fabian-Kleiser]]
+    - [[Kubernetes-Simply-Explained]]
+    - [[Kubernetes-Tutorial-for-Beginners-FULL-COURSE-in-4-Hours]]
+    - [[Kubernetes-Zero-to-Hero-The-Complete-Beginner-s-Guide-2025-Edition]]
+    - [[Learn-Kubernetes-in-6-Hours-Full-Course-with-Real-World-Project]]
+
 - ./manifests-exemples:
     - cronjob.yaml
     - deployment-basique.yaml
@@ -74,4 +83,3 @@ Référentiel personnel de connaissances et de procédures Kubernetes.
 
 - ./scripts:
 
-./12-resumes-videos:
