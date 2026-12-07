@@ -1,5 +1,49 @@
 # Minikube
 
+## Cheats
+
+```bash
+# demarrage
+minikube config set rootless true
+minikube config set driver podman
+minikube start
+
+# verification
+kubectl get nodes -o wide
+minikube profile list
+minikube status
+
+# ajout worker
+minikube node add
+# erreur de cpuset dans cgroup.controllers debian 13
+
+# debug
+minikube status --node=minikube-m02
+minikube logs --node=minikube-m02 --last-start-only
+podman ps -a
+
+# images
+## build
+minikube image build -t flask-test:v1 .
+## ou copy
+minikube image load flask-test:v1
+minikube image ls
+
+# deploiment
+kubectl create deployment flask --image=flask-test:v1
+kubectl expose deployment flask --type=NodePort --port=5000
+minikube service flask --url
+
+# dashboard
+minikube addons list
+minikube addons enable metrics-server
+kubectl top nodes
+minikube dashboard
+
+# fin
+minikube delete
+```
+
 ## Contexte
 
 Minikube fait tourner un cluster Kubernetes local, destiné au développement et à l'apprentissage. Il crée une machine virtuelle, un conteneur Docker ou un processus nu (driver none) qui héberge un control plane et, optionnellement, des nodes supplémentaires. Ce n'est pas un outil de production : c'est le bac à sable de référence pour tester des manifests, des charts Helm et des add-ons.
@@ -18,7 +62,14 @@ brew install minikube
 minikube start --dry-run
 ```
 
-Un driver de virtualisation doit être disponible : Docker, KVM2 (Linux), Hyper-V (Windows), qemu ou virtualbox. Le driver Docker est le plus simple si Docker Desktop ou Docker Engine est déjà installé.
+Un driver de virtualisation doit être disponible : Docker, Podman, KVM2 (Linux), Hyper-V (Windows), qemu ou virtualbox. Le driver Docker est le plus simple si Docker Desktop ou Docker Engine est déjà installé.
+
+Pour Podman:
+
+```bash
+minikube config set rootless true
+minikube start --driver=podman --dry-run
+```
 
 ## Cycle de vie du cluster
 
@@ -31,6 +82,10 @@ minikube start --kubernetes-version=v1.31.0
 
 # Cluster multi-nodes (simulation de scheduling et d'incidents)
 minikube start --nodes=3
+# Ajouter un worker à un cluster existant
+minikube node add -p multinode
+# Supprimer un worker
+minikube node delete m03 -p multinode
 
 # Profils : plusieurs clusters indépendants
 minikube start -p dev-cluster
@@ -178,3 +233,4 @@ kubectl get nodes
 - https://minikube.sigs.k8s.io/docs/handbook/accessing/
 - [minikube-installation-guide.md - kata-containers](https://github.com/kata-containers/documentation/blob/master/install/minikube-installation-guide.md)
 - [Installing Kubernetes Cluster using Minikube](https://www.codingshuttle.com/kubernetes-handbook/installing-kubernetes-cluster-using-minikube)
+- https://www.stephane-robert.info/docs/conteneurs/orchestrateurs/minikube/
