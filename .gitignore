@@ -1,0 +1,39 @@
+# Fichiers locaux et secrets
+.env
+.env.*
+!.env.example
+*.secret.yaml
+*.secret.yml
+secrets/
+*.key
+*.pem
+*.crt
+
+# État et configuration locale
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.kube/
+kubeconfig
+kubeconfig.*
+
+# Outils et caches
+.helm/
+charts/
+*.tgz
+.cache/
+.tmp/
+.DS_Store
+Thumbs.db
+
+# Éditeurs
+.vscode/
+.idea/
+*.swp
+*.swo
+.obsidian/
+
+# Journaux
+*.log
