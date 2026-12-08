@@ -83,4 +83,5 @@ Référentiel personnel de connaissances et de procédures Kubernetes.
     - service-ingress.yaml
 
 - ./scripts:
+	- [[scripts/app-flask-test/README]]
 
