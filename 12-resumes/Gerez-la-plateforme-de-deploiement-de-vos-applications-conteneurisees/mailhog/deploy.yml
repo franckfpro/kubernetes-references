@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: mailhogfile
+  name: mailhogfile
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mailhogfile
+  template:
+    metadata:
+      labels:
+        app: mailhogfile
+    spec:
+      volumes:
+        - name: mail-dir
+          persistentVolumeClaim: { claimName: pvc-mailhog }
+      priorityClassName: custom-priority
+      containers:
+      - image: mailhog/mailhog
+        name: mailhog
+        volumeMounts:
+          - mountPath: /maildir
+            name: mail-dir
+        command:
+          - "MailHog"
+          - "-storage=maildir"
+          - "-maildir-path=/maildir"
+        readinessProbe:
+          tcpSocket:
+            port: 8025
+        livenessProbe:
+          tcpSocket:
+            port: 8025

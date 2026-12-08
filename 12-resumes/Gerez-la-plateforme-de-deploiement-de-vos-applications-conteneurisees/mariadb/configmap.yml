@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mariadb
+data:
+  MARIADB_DATABASE: test
+  MARIADB_USER: test

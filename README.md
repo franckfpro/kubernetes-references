@@ -66,7 +66,8 @@ Référentiel personnel de connaissances et de procédures Kubernetes.
 - ./11-vibe-infra:
     - [[guide_pratique_vibe_coding_d_infrastructure_avec_kubernetes]]
 
-- ./12-resumes-videos:
+- ./12-resumes:
+    - [[Gerez-la-plateforme-de-deploiement-de-vos-applications-conteneurisees/README]]
     - [[Kubernetes-Explained-in-6-Minutes-k8s-Architecture]]
     - [[Kubernetes-High-Availability-HA-Explained-Control-Plane-etcd-Production-Best-Practices]]
     - [[Kubernetes-in-Manufacturing-A-Secret-to-Success-Fabian-Kleiser]]

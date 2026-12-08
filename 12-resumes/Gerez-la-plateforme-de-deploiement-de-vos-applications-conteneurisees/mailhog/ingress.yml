@@ -1,0 +1,16 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mailhogfile
+spec:
+  rules:
+    - host: "mail.192.168.59.100.nip.io"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: mailhogfile
+                port:
+                  number: 8025

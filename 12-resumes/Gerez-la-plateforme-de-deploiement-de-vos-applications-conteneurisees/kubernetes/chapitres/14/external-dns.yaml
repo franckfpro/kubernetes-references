@@ -1,0 +1,22 @@
+# All available values:
+# https://github.com/bitnami/charts/blob/master/bitnami/external-dns/values.yaml
+
+provider: google # or azure or aws (default = aws)
+
+# Google cloudDNS credentials
+google:
+  project: "eni-kubernetes"
+  serviceAccountSecret: "cloud-dns-key"
+
+# Azure DNS credentials
+azure:
+  secretName: "cloud-dns-key"
+
+# AWS route53 credentials
+aws:
+  region:    "eu-central-1"
+  secretKey: "AKFKXXXXXXXXXXXX"
+  accessKey: "YxYxYxYxYxYxYxYxYxYxYxYx"
+
+# TXT prefix
+txtPrefix: "k8s-"
