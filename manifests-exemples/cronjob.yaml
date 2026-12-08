@@ -1,0 +1,23 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: bonjour-cronjob
+spec:
+  # Définit la fréquence d'exécution au format cron (* * * * * signifie toutes les minutes).
+  schedule: "* * * * *"
+  #  Spécifie le modèle de travail (Job) à lancer à chaque échéance.
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: hello
+            image: busybox:1.36
+            imagePullPolicy: IfNotPresent
+            command:
+            - /bin/sh
+            - -c
+            - date et echo "Bonjour depuis Kubernetes !"
+          # Définit la politique de redémarrage en cas d'échec (OnFailure ou Never).
+          restartPolicy: OnFailure
+

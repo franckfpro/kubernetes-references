@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pvc-donnees-app
+spec:
+  # Définit le mode d'accès au volume. ReadWriteOnce signifie que le volume peut être monté en lecture-écriture par un seul nœud à la fois.
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      # Spécifie la taille de stockage demandée (ici 10 Gio).
+      storage: 10Gi
+  # Indique la classe de stockage à utiliser pour provisionner automatiquement le volume sous-jacent (souvent standard, gp2, ou local-path selon votre cluster).
+  storageClassName: standard

@@ -1,0 +1,33 @@
+apiVersion: v1
+# Expose l'application en interne dans le cluster sur le port 80 en ciblant les pods portant le sélecteur app: web
+kind: Service
+metadata:
+  name: mon-service
+spec:
+  selector:
+    app: web
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+---
+apiVersion: networking.k8s.io/v1
+# Configure un contrôleur Ingress (comme NGINX) pour intercepter le trafic HTTP externe sur le domaine monapp.local et le rediriger vers le service.
+kind: Ingress
+metadata:
+  name: mon-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  # Définit les règles de routage basées sur l'hôte et les chemins d'accès URL.
+  rules:
+  - host: monapp.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: mon-service
+            port:
+              number: 80

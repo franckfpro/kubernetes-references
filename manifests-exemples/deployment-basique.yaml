@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: application-basique
+  labels:
+    app: web
+spec:
+  # Définit le nombre de pods (instances) exécutés simultanément pour assurer la haute disponibilité.
+  replicas: 2
+  # Permet au contrôleur de déploiement de cibler les pods portant le label correspondant.
+  selector:
+    matchLabels:
+      app: web
+  # Décrit le modèle de pod, incluant les conteneurs à lancer, leur image et leurs ports d'écoute.
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:1.25
+        ports:
+        - containerPort: 80
