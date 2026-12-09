@@ -9,9 +9,7 @@ Référentiel personnel de connaissances et de procédures Kubernetes.
 
 - [README.md (racine)](README.md)
   - [Kubernetes References](README.md#kubernetes-references)
-    - [Sommaire](README.md#sommaire)
-- [liens-internes.md](liens-internes.md)
-  - [[jdr-ressources](https://franckfpro.github.io/jdr-ressources/)](liens-internes.md#jdr-ressourceshttpsfranckfprogithubiojdr-ressources)
+    - [Table des matières globale](README.md#table-des-matieres-globale)
 - [01-fondamentaux/api-versions.md](01-fondamentaux/api-versions.md)
   - [API versions](01-fondamentaux/api-versions.md#api-versions)
     - [Contexte](01-fondamentaux/api-versions.md#contexte)
@@ -576,5 +574,8 @@ Référentiel personnel de connaissances et de procédures Kubernetes.
   - [Exemples pour le livre Kubernetes ENI](12-resumes/Gerez-la-plateforme-de-deploiement-de-vos-applications-conteneurisees/kubernetes/README.md#exemples-pour-le-livre-kubernetes-eni)
   - [Correctifs chapitres v1](12-resumes/Gerez-la-plateforme-de-deploiement-de-vos-applications-conteneurisees/kubernetes/README.md#correctifs-chapitres-v1)
     - [Sécurisation : accès aux applications](12-resumes/Gerez-la-plateforme-de-deploiement-de-vos-applications-conteneurisees/kubernetes/README.md#securisation-acces-aux-applications)
+- [deploiement-ovh/README.md](deploiement-ovh/README.md)
+  - [Déploiement Kubernetes sur OVH Public Cloud](deploiement-ovh/README.md#deploiement-kubernetes-sur-ovh-public-cloud)
+    - [Liens](deploiement-ovh/README.md#liens)
 - [scripts/app-flask-test/README.md](scripts/app-flask-test/README.md)
 <!-- TOC:END -->
