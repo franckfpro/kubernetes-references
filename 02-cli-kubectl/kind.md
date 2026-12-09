@@ -42,6 +42,9 @@ kind create cluster --name dev
 kind create cluster --name test
 kubectl config get-contexts          # kind-dev, kind-test
 
+# avec Podman
+KIND_EXPERIMENTAL_PROVIDER=podman kind create cluster
+
 # Choisir la version de Kubernetes via l'image du node
 kind create cluster --image kindest/node\:v1.31.0
 
@@ -87,7 +90,7 @@ kind load docker-image mon-app:1.0.0
 kind load docker-image mon-app:1.0.0 --name dev    # cluster précis
 
 # 2. Construire directement dans les nodes du cluster
-kind build container-image mon-app:1.0.0 .
+kind build node-image mon-app:1.0.0 .
 
 # Vérifier depuis un node
 kubectl run check --rm -it --image=mon-app:1.0.0 --restart=Never -- true
