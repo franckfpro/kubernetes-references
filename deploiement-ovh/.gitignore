@@ -1,0 +1,48 @@
+# Binaire terraform
+terraform_1.17.3
+
+# Répertoires locaux créés par terraform init
+.terraform/
+**/.terraform/
+
+# Fichiers d'état (peuvent contenir des secrets en clair) et sauvegardes
+*.tfstate
+*.tfstate.*
+
+# Fichiers de logs de crash
+crash.log
+crash.*.log
+
+# Fichiers de variables (risque de secrets ou valeurs spécifiques à l'environnement)
+*.tfvars
+*.tfvars.json
+!*.example.tfvars
+
+# Fichiers de surcharge locaux (override)
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Fichiers temporaires et plans binaires enregistrés localement
+.terraform.tfstate.lock.info
+*.tfplan
+planout
+
+# Il est conseille de le versionner, mais je limite les infos en public
+.terraform.lock.hcl
+
+# Configuration CLI locale
+.terraformrc
+terraform.rc
+
+# Fichiers générés par terraform graph
+*.dot
+
+# Fichiers système et éditeurs courants
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~
