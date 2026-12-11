@@ -72,4 +72,5 @@
 
 ### Références
 
+- [K3s](https://k3s.io/)
 - https://www.stephane-robert.info/docs/conteneurs/orchestrateurs/k3s/
