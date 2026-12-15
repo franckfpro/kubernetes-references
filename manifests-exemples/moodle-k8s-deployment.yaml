@@ -1,0 +1,231 @@
+# ============================================================================
+# Déploiement simple de Moodle sur Kubernetes
+# Application : kubectl apply -f moodle-k8s-deployment.yaml
+# L'ordre des documents est important : chaque objet est créé avant ceux
+# qui en dépendent (Namespace > Secret > MariaDB > Moodle > Services).
+# ============================================================================
+
+# ---------------------------------------------------------------------------
+# 1. NAMESPACE : espace logique qui regroupe tous les objets du projet
+# ---------------------------------------------------------------------------
+apiVersion: v1                        # Version de l'API Kubernetes : "v1" est l'API centrale (objets de base)
+kind: Namespace                       # Type d'objet créé : un Namespace, qui isole le projet du reste du cluster
+metadata:
+  name: moodle                        # Nom du Namespace : toutes les ressources suivantes y seront rattachées
+
+---
+# ---------------------------------------------------------------------------
+# 2. SECRET : stockage des données sensibles (mots de passe)
+#    En production, préférer un gestionnaire externe (Vault, External Secrets).
+# ---------------------------------------------------------------------------
+apiVersion: v1                        # API "v1" : les Secrets appartiennent à l'API centrale
+kind: Secret                          # Objet Secret : données sensibles encodées, injectées dans les conteneurs
+metadata:
+  name: moodle-secrets                # Nom du Secret : référencé ensuite par les variables d'environnement
+  namespace: moodle                   # Rattachement au Namespace "moodle" créé au point 1
+type: Opaque                          # Type générique : paires clé/valeur arbitraires
+stringData:                           # Valeurs en clair (Kubernetes les encode en base64 à l'enregistrement)
+  MARIADB_ROOT_PASSWORD: "rootpass123"          # Mot de passe root de la base MariaDB
+  MARIADB_PASSWORD: "moodlepass123"             # Mot de passe de l'utilisateur applicatif de Moodle
+  MOODLE_PASSWORD: "adminpass123"               # Mot de passe du compte administrateur de Moodle
+
+---
+# ---------------------------------------------------------------------------
+# 3. PERSISTENTVOLUMECLAIM (base de données) : disque persistant pour MariaDB
+# ---------------------------------------------------------------------------
+apiVersion: v1                        # API "v1" : les volumes persistants sont des objets de base
+kind: PersistentVolumeClaim           # Demande de stockage : Kubernetes provisionne un volume correspondant
+metadata:
+  name: mariadb-data                  # Nom du volume : monté ensuite dans le conteneur MariaDB
+  namespace: moodle                   # Un PVC appartient à un seul Namespace
+spec:
+  accessModes:
+    - ReadWriteOnce                   # Montable en lecture/écriture par un seul nœud (cas d'une base unique)
+  resources:
+    requests:
+      storage: 5Gi                    # Taille demandée : 5 Gio suffisent pour une installation de test
+
+---
+# ---------------------------------------------------------------------------
+# 4. DEPLOYMENT MARIADB : base de données de Moodle
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1                   # API "apps/v1" : obligatoire pour les Deployments
+kind: Deployment                      # Deployment : gère les Pods et garantit leur état souhaité
+metadata:
+  name: mariadb                       # Nom du Deployment
+  namespace: moodle                   # Espace de noms du projet
+  labels:
+    app: mariadb                      # Étiquette libre : sert de repère pour les sélecteurs et le tri
+spec:
+  replicas: 1                         # Nombre de Pods souhaités : 1 suffit pour une base simple
+  selector:
+    matchLabels:
+      app: mariadb                    # Le Deployment pilote les Pods portant cette étiquette (doit correspondre au template)
+  template:                           # Modèle des Pods créés par ce Deployment
+    metadata:
+      labels:
+        app: mariadb                  # Étiquette appliquée à chaque Pod (identique au selector ci-dessus)
+    spec:
+      containers:
+        - name: mariadb               # Nom du conteneur dans le Pod
+          image: bitnamilegacy/mariadb:11.4   # Image du conteneur (bitnamilegacy : version figée, voir remarque finale)
+          ports:
+            - containerPort: 3306     # Port d'écoute de MariaDB, déclaré pour information
+          env:                        # Variables d'environnement lues par l'image au démarrage
+            - name: MARIADB_DATABASE
+              value: "moodle"         # Base de données créée automatiquement au premier démarrage
+            - name: MARIADB_USER
+              value: "moodle"         # Utilisateur applicatif créé automatiquement
+            - name: MARIADB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: moodle-secrets          # Lecture depuis le Secret créé au point 2
+                  key: MARIADB_PASSWORD         # Clé du Secret utilisée comme valeur
+            - name: MARIADB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: moodle-secrets          # Mot de passe root également injecté depuis le Secret
+                  key: MARIADB_ROOT_PASSWORD
+          volumeMounts:
+            - name: mariadb-storage   # Nom du volume déclaré plus bas (volumeMounts + volumes)
+              mountPath: /bitnami/mariadb       # Point de montage : là où MariaDB stocke ses fichiers
+          resources:
+            requests:                 # Ressources garanties au conteneur
+              cpu: 250m               # 0,25 CPU garanti
+              memory: 256Mi           # 256 Mio de mémoire garantis
+            limits:                   # Plafond au-delà duquel le conteneur peut être limité
+              cpu: 500m               # 0,5 CPU maximum
+              memory: 512Mi           # 512 Mio de mémoire maximum
+      volumes:
+        - name: mariadb-storage       # Déclaration du volume référencé dans volumeMounts
+          persistentVolumeClaim:
+            claimName: mariadb-data   # Rattachement au PVC créé au point 3
+
+---
+# ---------------------------------------------------------------------------
+# 5. SERVICE MARIADB : nom DNS interne fixe pour accéder à la base
+# ---------------------------------------------------------------------------
+apiVersion: v1                        # API "v1" : les Services sont des objets de base
+kind: Service                         # Service : point d'accès réseau stable vers les Pods
+metadata:
+  name: mariadb                       # Nom du Service : Moodle y accédera via "mariadb" (DNS interne)
+  namespace: moodle                   # Même Namespace que les Pods ciblés
+spec:
+  type: ClusterIP                     # Accessible uniquement depuis l'intérieur du cluster (cas d'une base)
+  selector:
+    app: mariadb                      # Le Service route le trafic vers les Pods portant cette étiquette
+  ports:
+    - port: 3306                      # Port d'écoute du Service
+      targetPort: 3306                # Port du conteneur vers lequel le trafic est transféré
+
+---
+# ---------------------------------------------------------------------------
+# 6. PERSISTENTVOLUMECLAIM (Moodle) : code, thème et données de cours
+# ---------------------------------------------------------------------------
+apiVersion: v1                        # API "v1"
+kind: PersistentVolumeClaim           # Stockage persistant pour les fichiers de Moodle
+metadata:
+  name: moodle-data                   # Nom du volume : monté dans le conteneur Moodle
+  namespace: moodle                   # Espace de noms du projet
+spec:
+  accessModes:
+    - ReadWriteOnce                   # Un seul nœud monte ce volume en écriture (réplique unique)
+  resources:
+    requests:
+      storage: 10Gi                   # 10 Gio pour les cours, fichiers déposés et données de la plateforme
+
+---
+# ---------------------------------------------------------------------------
+# 7. DEPLOYMENT MOODLE : l'application LMS elle-même
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1                   # API "apps/v1" : API des Deployments
+kind: Deployment                      # Deployment : redémarre, remplace et surveille les Pods de Moodle
+metadata:
+  name: moodle                        # Nom du Deployment
+  namespace: moodle                   # Espace de noms du projet
+  labels:
+    app: moodle                       # Étiquette du Deployment
+spec:
+  replicas: 1                         # 1 réplique : le PVC en ReadWriteOnce impose une instance unique
+  selector:
+    matchLabels:
+      app: moodle                     # Sélecteur : doit correspondre aux labels du template
+  template:                           # Modèle des Pods Moodle
+    metadata:
+      labels:
+        app: moodle                   # Étiquette de chaque Pod (reprise par le selector et le Service)
+    spec:
+      containers:
+        - name: moodle                # Nom du conteneur
+          image: bitnamilegacy/moodle:5.0.2     # Image Moodle (variante figée de Bitnami, voir remarque finale)
+          imagePullPolicy: IfNotPresent         # Utilise l'image déjà présente sur le nœud si elle existe
+          ports:
+            - containerPort: 8080     # Port HTTP de l'image Bitnami (Apache écoute sur 8080)
+            - containerPort: 8443     # Port HTTPS de l'image
+          env:                        # Configuration transmise à Moodle au démarrage
+            - name: MOODLE_DATABASE_HOST
+              value: "mariadb"        # Nom DNS du Service MariaDB créé au point 5
+            - name: MOODLE_DATABASE_PORT_NUMBER
+              value: "3306"           # Port d'écoute de la base
+            - name: MOODLE_DATABASE_NAME
+              value: "moodle"         # Nom de la base créée par le conteneur MariaDB
+            - name: MOODLE_DATABASE_USER
+              value: "moodle"         # Utilisateur de la base
+            - name: MOODLE_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: moodle-secrets          # Mot de passe de la base lu depuis le Secret
+                  key: MARIADB_PASSWORD
+            - name: MOODLE_USERNAME
+              value: "admin"          # Compte administrateur créé au premier démarrage
+            - name: MOODLE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: moodle-secrets          # Mot de passe administrateur lu depuis le Secret
+                  key: MOODLE_PASSWORD
+            - name: MOODLE_SITE_NAME
+              value: "Moodle Kubernetes"        # Nom affiché de la plateforme
+          readinessProbe:             # Vérifie que le Pod est prêt à recevoir du trafic
+            httpGet:
+              path: /login/index.php  # Page légère de Moodle : répond dès que l'application tourne
+              port: 8080              # Port sondé à l'intérieur du conteneur
+            initialDelaySeconds: 60   # Moodle démarre lentement : on attend 60 s avant la première sonde
+            periodSeconds: 10         # Sonde répétée toutes les 10 secondes
+          livenessProbe:              # Vérifie que le conteneur est toujours vivant, sinon le redémarre
+            httpGet:
+              path: /login/index.php  # Même page pour la sonde de vie
+              port: 8080
+            initialDelaySeconds: 120  # Délai plus long pour ne pas tuer un conteneur en cours d'initialisation
+            periodSeconds: 30         # Sonde toutes les 30 secondes
+          volumeMounts:
+            - name: moodle-storage    # Volume déclaré plus bas
+              mountPath: /bitnami/moodle        # Contient le code de Moodle et le répertoire moodledata
+          resources:
+            requests:                 # Ressources garanties à Moodle
+              cpu: 250m               # 0,25 CPU
+              memory: 512Mi           # 512 Mio de mémoire
+            limits:                   # Plafonds
+              cpu: "1"                # 1 CPU maximum
+              memory: 1Gi             # 1 Gio de mémoire maximum
+      volumes:
+        - name: moodle-storage        # Déclaration du volume référencé dans volumeMounts
+          persistentVolumeClaim:
+            claimName: moodle-data    # Rattachement au PVC créé au point 6
+
+---
+# ---------------------------------------------------------------------------
+# 8. SERVICE MOODLE : expose l'application sur le cluster
+# ---------------------------------------------------------------------------
+apiVersion: v1                        # API "v1"
+kind: Service                         # Service : accès réseau stable vers les Pods Moodle
+metadata:
+  name: moodle                        # Nom du Service
+  namespace: moodle                   # Espace de noms du projet
+spec:
+  type: NodePort                      # Expose l'application sur un port de chaque nœud (accès simple en test)
+  selector:
+    app: moodle                       # Route le trafic vers les Pods portant l'étiquette app: moodle
+  ports:
+    - port: 8080                      # Port du Service à l'intérieur du cluster
+      targetPort: 8080                # Port du conteneur Moodle
+      nodePort: 30080                 # Port fixe ouvert sur chaque nœud : http://IP_NOEUD:30080
