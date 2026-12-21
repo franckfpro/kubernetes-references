@@ -41,6 +41,8 @@ kubectl describe pod mon-pod                # events en fin de sortie : premièr
 kubectl get events --sort-by=.metadata.creationTimestamp
 kubectl get events --field-selector type=Warning
 
+kubectl get --raw '/readyz?verbose'
+
 # Vérifier l'état de convergence
 kubectl get pods -w                         # watch en continu
 kubectl get rs                              # ReplicaSets du Deployment
