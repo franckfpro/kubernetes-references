@@ -120,6 +120,8 @@ kubectl port-forward pod/mon-pod 5432:5432
 # Pod de diagnostic jetable avec shell et outils réseau
 kubectl run netcheck --rm -it --image=nicolaka/netshoot --restart=Never -- bash
 
+kubectl run test --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- http://<IP-d-un-pod>
+
 # Tests DNS et connectivité depuis ce Pod
 nslookup web.production.svc.cluster.local
 curl -v http://web.production:80
