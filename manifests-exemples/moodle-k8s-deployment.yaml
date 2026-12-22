@@ -1,5 +1,6 @@
 # ============================================================================
 # Déploiement simple de Moodle sur Kubernetes
+# Validation: kubectl apply --dry-run=server -f moodle-k8s-deployment.yaml
 # Application : kubectl apply -f moodle-k8s-deployment.yaml
 # L'ordre des documents est important : chaque objet est créé avant ceux
 # qui en dépendent (Namespace > Secret > MariaDB > Moodle > Services).
@@ -96,6 +97,8 @@ spec:
             limits:                   # Plafond au-delà duquel le conteneur peut être limité
               cpu: 500m               # 0,5 CPU maximum
               memory: 512Mi           # 512 Mio de mémoire maximum
+      securityContext:
+        fsGroup: 1001
       volumes:
         - name: mariadb-storage       # Déclaration du volume référencé dans volumeMounts
           persistentVolumeClaim:
@@ -216,16 +219,41 @@ spec:
 # ---------------------------------------------------------------------------
 # 8. SERVICE MOODLE : expose l'application sur le cluster
 # ---------------------------------------------------------------------------
-apiVersion: v1                        # API "v1"
-kind: Service                         # Service : accès réseau stable vers les Pods Moodle
+# apiVersion: v1                        # API "v1"
+# kind: Service                         # Service : accès réseau stable vers les Pods Moodle
+# metadata:
+#   name: moodle                        # Nom du Service
+#   namespace: moodle                   # Espace de noms du projet
+# spec:
+#   type: NodePort                      # Expose l'application sur un port de chaque nœud (accès simple en test)
+#   selector:
+#     app: moodle                       # Route le trafic vers les Pods portant l'étiquette app: moodle
+#   ports:
+#     - port: 8080                      # Port du Service à l'intérieur du cluster
+#       targetPort: 8080                # Port du conteneur Moodle
+#       nodePort: 30080                 # Port fixe ouvert sur chaque nœud : http://IP_NOEUD:30080
+
+# ---------------------------------------------------------------------------
+# 8. SERVICE LOADBALANCER MOODLE : exposition publique sur OVHcloud MKS
+#    Remplace le service NodePort (30080) pour déclencher le provisionnement
+#    d'un Load Balancer public OVHcloud via le Cloud Controller Manager.
+# ---------------------------------------------------------------------------
+apiVersion: v1                        # API "v1" : les Services font partie du cœur de Kubernetes
+kind: Service                         # Type d'objet : Service, point d'entrée réseau stable vers les Pods
 metadata:
-  name: moodle                        # Nom du Service
-  namespace: moodle                   # Espace de noms du projet
+  name: moodle                        # Nom du Service (DNS interne dans le Namespace moodle)
+  namespace: moodle                   # Rattachement au Namespace créé au bloc 1
+  annotations:
+    # Optionnel sur K8s >= 1.31 (Octavia est la cible actuelle sur OVHcloud) ;
+    # utile pour expliciter la classe du Load Balancer si besoin
+    loadbalancer.ovhcloud.com/class: "octavia"
 spec:
-  type: NodePort                      # Expose l'application sur un port de chaque nœud (accès simple en test)
+  type: LoadBalancer                  # Demande un Load Balancer externe au fournisseur cloud (OVHcloud)
+  externalTrafficPolicy: Cluster      # "Cluster" : tolérance aux pannes avec 1 réplique ("Local" préserve l'IP client mais risque de couper le trafic si le nœud change)
   selector:
-    app: moodle                       # Route le trafic vers les Pods portant l'étiquette app: moodle
+    app: moodle                       # Sélectionne les Pods du Deployment Moodle portant ce label
   ports:
-    - port: 8080                      # Port du Service à l'intérieur du cluster
-      targetPort: 8080                # Port du conteneur Moodle
-      nodePort: 30080                 # Port fixe ouvert sur chaque nœud : http://IP_NOEUD:30080
+    - name: http                      # Nom du port (requis lorsque plusieurs ports sont définis)
+      port: 80                        # Port public exposé sur le Load Balancer (HTTP standard)
+      targetPort: 8080                # Port d'écoute Apache/HTTP à l'intérieur du conteneur Bitnami Moodle
+      protocol: TCP                   # Protocole réseau utilisé (TCP)
