@@ -1,0 +1,589 @@
+# ============================================================================
+# DEPLOIEMENT KUBERNETES - APPLICATION SYMFONY
+# ----------------------------------------------------------------------------
+# Contenu :
+#   1. Namespace
+#   2. ServiceAccount
+#   3. ConfigMap (configuration non sensible)
+#   4. Secret (donnees sensibles)
+#   5. PostgreSQL : Service headless
+#   6. PostgreSQL : StatefulSet (1 instance) + PVC
+#   7. Symfony : Deployment (2 instances)
+#   8. Symfony : Service
+#   9. Symfony : GatewayApi
+#   10. CronJob (batch quotidien)
+#   11. NetworkPolicy (cloisonnement reseau)
+#
+# Bonnes pratiques appliquees :
+#   - Labels recommandes app.kubernetes.io/* (traçabilite et selection)
+#   - resources requests/limits sur chaque conteneur (QoS et scheduling fiable)
+#   - Probes startup / readiness / liveness distinctes (zero-downtime)
+#   - securityContext : runAsNonRoot, readOnlyRootFilesystem, drop capabilities
+#   - anti-affinite / topologySpreadConstraints entre les 2 replicas app
+#   - secrets montes via env (et non inscrits dans l'image)
+#   - base de donnees : 1 seul replica, identite et volume stables (StatefulSet)
+#   - CronJob protege contre les executions concurrentes
+#   - automountServiceAccountToken: false (principe de moindre privilege)
+# Non appliqués ici mais nécessaires:
+#   - ResourceQuota
+#   - LimitRange
+#   - RBAC
+# ============================================================================
+
+# ============================================================================
+# 1. NAMESPACE
+# ============================================================================
+# Isole logiquement toutes les ressources du projet dans un espace dedie.
+apiVersion: v1                        # Version de l'API Kubernetes pour un Namespace
+kind: Namespace                       # Type d'objet : un namespace
+metadata:
+  name: symfony-app                   # Nom unique du namespace dans le cluster
+  labels:
+    app.kubernetes.io/part-of: symfony-app   # Etiquette recommandee pour rattacher au projet
+  annotations:
+    confluence-url: "https://wiki.example.com/display/TEAM/Runbook"
+    ops: "contact@mail.com"
+    moe: "moe@mail.com"
+
+---
+# ============================================================================
+# 2. SERVICEACCOUNT
+# ============================================================================
+# Identite utilisee par les pods de l'application.
+# Bonne pratique : aucun pod applicatif n'a besoin d'appeler l'API Kubernetes,
+# donc on desactive le montage automatique du token.
+apiVersion: v1                        # Version d'API core pour un ServiceAccount
+kind: ServiceAccount                  # Type d'objet : identite de pod
+metadata:
+  name: symfony-app                   # Nom du ServiceAccount
+  namespace: symfony-app              # Doit etre dans le meme namespace que les pods
+automountServiceAccountToken: false   # Montre le token API : desactive (moindre privilege)
+
+---
+# ============================================================================
+# 3. CONFIGMAP : configuration NON sensible
+# ============================================================================
+# Toute variable d'environnement non secreta vive ici. Le Secret (section 4)
+# porte les donnees sensibles. Separer les deux facilite la gestion et les audits.
+apiVersion: v1                        # Version d'API core pour une ConfigMap
+kind: ConfigMap                       # Type d'objet : configuration sous forme cle/valeur
+metadata:
+  name: symfony-config                # Nom reference ensuite via envFrom
+  namespace: symfony-app              # Une ConfigMap est visible uniquement dans son namespace
+  labels:
+    app.kubernetes.io/name: symfony   # Nom de composant (label recommande)
+    app.kubernetes.io/part-of: symfony-app
+data:
+  APP_ENV: "prod"                     # Environnement Symfony : prod (jamais dev en production)
+  APP_DEBUG: "0"                      # Barre de debug desactivee : ne jamais exposer en prod
+  DATABASE_HOST: "postgres"           # Nom DNS du service PostgreSQL (section 5)
+  DATABASE_PORT: "5432"               # Port d'ecoute de PostgreSQL
+  DATABASE_NAME: "symfony"            # Nom de la base de donnees
+  TRUSTED_PROXIES: "10.0.0.0/8"       # Plages d'IP des ingress/proxies de confiance
+
+---
+# ============================================================================
+# 4. SECRET : donnees sensibles
+# ============================================================================
+# En production, preferer un gestionnaire externe (Vault, External Secrets
+# Operator, Sealed Secrets, chiffrement etcd) : un Secret n'est qu'encode,
+# pas chiffre par defaut.
+apiVersion: v1                        # Version d'API core pour un Secret
+kind: Secret                          # Type d'objet : donnees sensibles (base64)
+metadata:
+  name: symfony-secret                # Nom reference ensuite via envFrom/valueFrom
+  namespace: symfony-app              # Namespace du Secret
+  labels:
+    app.kubernetes.io/part-of: symfony-app
+type: Opaque                          # Type generique : paires cle/valeur arbitraires
+stringData:                           # stringData : valeurs en clair (Kubernetes encode base64 a la creation)
+  APP_SECRET: "remplacez-par-une-chaine-aleatoire-de-32-caracteres"   # Cle de chiffrement Symfony (generateur : php bin/console secrets:generate-keys)
+  DATABASE_USER: "symfony"            # Utilisateur de la base
+  DATABASE_PASSWORD: "remplacez-moi"  # Mot de passe de la base
+  DATABASE_URL: "postgresql://symfony:remplacez-moi@postgres:5432/symfony?serverVersion=16&charset=utf8"   # DSN consomme par Symfony (compose a partir des valeurs ci-dessus)
+
+---
+# ============================================================================
+# 5. POSTGRESQL : SERVICE HEADLESS
+# ============================================================================
+# Service "headless" (clusterIP: None) : n'equilibre pas le trafic, mais fournit
+# un DNS stable par pod (postgres-0.postgres...) : indispensable pour un
+# StatefulSet et pour une identification fiable de l'instance.
+apiVersion: v1                        # Version d'API core pour un Service
+kind: Service                         # Type d'objet : abstraction reseau
+metadata:
+  name: postgres                      # Devient le nom DNS : postgres.symfony-app.svc.cluster.local
+  namespace: symfony-app
+  labels:
+    app.kubernetes.io/name: postgres  # Label utilise par le selector ci-dessous
+    app.kubernetes.io/part-of: symfony-app
+spec:
+  type: ClusterIP                     # Accessible uniquement a l'interieur du cluster
+  clusterIP: None                     # None : service headless, DNS direct vers le pod
+  selector:
+    app.kubernetes.io/name: postgres  # Route le trafic vers les pods portes ce label
+  ports:
+    - name: pgsql                     # Nom du port (obligatoire pour les sondes DNS SRV)
+      port: 5432                      # Port expose par le service
+      targetPort: pgsql               # Port nomme du conteneur cible (voir containerPort)
+
+---
+# ============================================================================
+# 6. POSTGRESQL : STATEFULSET (1 instance)
+# ============================================================================
+# Un StatefulSet plutot qu'un Deployment pour la base : identite reseau stable,
+# ordonnancement determine, et PersistentVolumeClaim dedie par le
+# volumeClaimTemplates (le volume survit au redemarrage du pod).
+apiVersion: apps/v1                   # Version d'API apps pour un StatefulSet
+kind: StatefulSet                     # Type d'objet : charge d'etat
+metadata:
+  name: postgres                      # Nom du StatefulSet (le pod s'appellera postgres-0)
+  namespace: symfony-app
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: symfony-app
+spec:
+  serviceName: postgres               # Obligatoire : reference le Service headless ci-dessus
+  replicas: 1                         # 1 seule instance de base de donnees (conforme a la demande)
+  revisionHistoryLimit: 5             # Conserve 5 anciennes revisions de rollback maximum
+  updateStrategy:
+    type: RollingUpdate               # Mise a jour progressive du pod
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres   # Doit correspondre exactement aux labels du template
+  template:                           # Gabarit des pods crees par ce StatefulSet
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: symfony-app
+    spec:
+      terminationGracePeriodSeconds: 30   # Delai accorde a PostgreSQL pour terminer proprement ses transactions
+      securityContext:                # Contexte de securite applique a tout le pod
+        runAsNonRoot: true            # Interdit l'execution en root
+        runAsUser: 999                # UID de l'utilisateur postgres de l'image officielle
+        runAsGroup: 999               # GID postgres
+        fsGroup: 999                  # Groupe proprietaire des volumes (droits d'ecriture sur le PVC)
+      containers:
+        - name: postgres              # Nom du conteneur
+          image: postgres:16-alpine   # Image versionnee precisement : jamais "latest" (reproductibilite)
+          imagePullPolicy: IfNotPresent   # Ne re-telecharge pas une image deja presente sur le noeud
+          ports:
+            - name: pgsql             # Nom reference par targetPort du Service
+              containerPort: 5432     # Port d'ecoute de PostgreSQL
+          env:                        # Variables d'environnement de l'image officielle
+            - name: POSTGRES_DB       # Nom de la base creee au premier demarrage
+              valueFrom:
+                configMapKeyRef:      # Valeur lue depuis la ConfigMap
+                  name: symfony-config
+                  key: DATABASE_NAME
+            - name: POSTGRES_USER     # Utilisateur cree au premier demarrage
+              valueFrom:
+                secretKeyRef:         # Valeur sensible lue depuis le Secret
+                  name: symfony-secret
+                  key: DATABASE_USER
+            - name: POSTGRES_PASSWORD # Mot de passe du superutilisateur
+              valueFrom:
+                secretKeyRef:
+                  name: symfony-secret
+                  key: DATABASE_PASSWORD
+            - name: PGDATA            # Sous-dossier explicite pour les fichiers de donnees
+              value: /var/lib/postgresql/data/pgdata   # Evite les conflits avec un "lost+found" a la racine du volume
+          resources:                  # Gestion des ressources : garantit le scheduling et evite la famine
+            requests:                 # Engage minimum : utilise par le scheduler
+              cpu: 250m               # 0,25 CPU
+              memory: 256Mi           # 256 Mo
+            limits:                   # Maximum autorise (depassement memoire = Kill OOM)
+              cpu: "1"                # 1 CPU
+              memory: 1Gi             # 1 Go
+          readinessProbe:             # Le pod ne recoit du trafic que si cette sonde passe
+            exec:                     # Sonde par commande (pas de dependance HTTP)
+              command: ["pg_isready", "-U", "symfony", "-d", "symfony"]   # Verifie que PostgreSQL accepte les connexions
+            initialDelaySeconds: 5    # Attente avant la premiere sonde
+            periodSeconds: 10         # Frequence des sondes
+            timeoutSeconds: 3         # Delai avant echec de la sonde
+          livenessProbe:              # Si cette sonde echoue de facon repetitive, le conteneur est redemarre
+            exec:
+              command: ["pg_isready", "-U", "symfony", "-d", "symfony"]
+            initialDelaySeconds: 30   # Delai superieur a la readiness : evite un redemarrage pendant le demarrage
+            periodSeconds: 15
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: data              # Reference le volumeClaimTemplate ci-dessous
+              mountPath: /var/lib/postgresql/data   # Point de montage des donnees persistantes
+  volumeClaimTemplates:               # Gabarit de PVC : cree automatiquement un volume par pod
+    - metadata:
+        name: data                    # Nom du volume reference dans volumeMounts
+      spec:
+        accessModes: ["ReadWriteOnce"]   # Montable en lecture/ecriture sur un seul noeud
+        storageClassName: standard    # Classe de stockage du cluster (adaptez : ssd, gp3, ...)
+        resources:
+          requests:
+            storage: 5Gi              # Taille demandee : a ajuster selon le volume de donnees
+
+---
+# ============================================================================
+# 7. SYMFONY : DEPLOYMENT (2 instances)
+# ============================================================================
+apiVersion: apps/v1                   # Version d'API apps pour un Deployment
+kind: Deployment                      # Type d'objet : charge sans etat, reconsiliee par le controleur
+metadata:
+  name: symfony-app                   # Nom du Deployment
+  namespace: symfony-app
+  labels:                             # https://kubernetes.io/docs/concepts/overview/working-with-objects/common-labels/
+    app.kubernetes.io/name: symfony
+    app.kubernetes.io/part-of: symfony-app
+    app.kubernetes.io/lang: php
+    app.kubernetes.io/component: server
+    app.kubernetes.io/version: "8.4"
+    app.kubernetes.io/env: production
+  annotations:
+    kubernetes.io/change-cause: "deploiement initial"   # Trace le motif de chaque revision (kubectl rollout history)
+spec:
+  replicas: 2                         # 2 instances de l'application (conforme a la demande)
+  revisionHistoryLimit: 5             # Nombre de ReplicaSets anciens conserves pour rollback
+  progressDeadlineSeconds: 300        # Echec du deploiement si non termine en 5 minutes (alerte possible)
+  strategy:
+    type: RollingUpdate               # Remplacement progressif : aucun temps d'arret
+    rollingUpdate:
+      maxUnavailable: 0               # Jamais moins de 2 pods disponibles pendant la mise a jour
+      maxSurge: 1                     # Un pod supplementaire temporaire pendant la montee en charge
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: symfony # Correspondance immutable entre le Deployment et ses pods
+  template:                           # Gabarit des pods de l'application
+    metadata:
+      labels:
+        app.kubernetes.io/name: symfony
+        app.kubernetes.io/part-of: symfony-app
+        app.kubernetes.io/lang: php
+        app.kubernetes.io/component: server
+        app.kubernetes.io/version: "8.4"
+        app.kubernetes.io/env: production
+      annotations:
+        checksum/config: "a-recalculer-a-chaque-changement-de-configmap"   # Incite au rollout quand la ConfigMap change (utile avec Helm/Kustomize)
+    spec:
+      serviceAccountName: symfony-app # Utilise le ServiceAccount defini en section 2
+      automountServiceAccountToken: false   # Double barriere : aucun token API monte dans les pods
+      terminationGracePeriodSeconds: 30   # Temps laisse a Symfony pour finir les requetes en cours
+      securityContext:                # Contexte de securite du pod
+        runAsNonRoot: true            # L'image doit contenir un utilisateur non root (www-data, uid 1000 ici)
+        runAsUser: 1000               # UID d'execution (adaptez a votre image)
+        runAsGroup: 1000              # GID d'execution
+        fsGroup: 1000                 # Groupe des volumes montes (droits sur cache/logs)
+      topologySpreadConstraints:      # Repartition des pods sur les noeuds
+        - maxSkew: 1                  # Ecart maximal autorise entre zones
+          topologyKey: topology.kubernetes.io/zone   # Repartir par zone de disponibilite
+          whenUnsatisfiable: ScheduleAnyway   # Contrainte preferencee (non bloquante)
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: symfony   # S'applique aux pods de cette application
+      initContainers:                 # Conteneur execute AVANT le conteneur principal
+        - name: migrations            # Applique les migrations Doctrine au demarrage
+          image: registry.example.com/symfony-app:1.0.0   # MEME image que l'application (versionnee)
+          command: ["php", "bin/console", "doctrine:migrations:migrate", "--no-interaction", "--all-or-nothing"]   # Migration atomique et non interactive
+          envFrom:                    # Injection de toutes les cles de la ConfigMap
+            - configMapRef:
+                name: symfony-config
+          env:
+            - name: DATABASE_URL      # DSN complet requis par Doctrine
+              valueFrom:
+                secretKeyRef:
+                  name: symfony-secret
+                  key: DATABASE_URL
+          resources:                  # Un initContainer consomme aussi des ressources
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:            # Contexte du conteneur d'initialisation
+            allowPrivilegeEscalation: false   # Interdit la montee de privileges
+            readOnlyRootFilesystem: true      # Systeme de fichiers racine en lecture seule
+            capabilities:
+              drop: ["ALL"]           # Supprime toutes les capabilities Linux
+      containers:
+        - name: symfony               # Conteneur principal applicatif
+          image: registry.example.com/symfony-app:1.0.0   # Image versionnee par tag semantique ou digest : jamais "latest"
+          imagePullPolicy: IfNotPresent   # Politique de telechargement de l'image
+          ports:
+            - name: http              # Nom du port (reference par le Service)
+              containerPort: 8080     # Port d'ecoute du serveur HTTP embarque (FrankenPHP, nginx+php-fpm...)
+          envFrom:                    # Toutes les variables non sensibles de la ConfigMap
+            - configMapRef:
+                name: symfony-config
+          env:                        # Variables sensibles, une par une depuis le Secret
+            - name: APP_SECRET        # Cle de chiffrement Symfony
+              valueFrom:
+                secretKeyRef:
+                  name: symfony-secret
+                  key: APP_SECRET
+            - name: DATABASE_URL      # DSN de connexion a PostgreSQL
+              valueFrom:
+                secretKeyRef:
+                  name: symfony-secret
+                  key: DATABASE_URL
+          startupProbe:               # Sonde de demarrage : protege la liveness pendant le boot
+            httpGet:
+              path: /healthz          # Endpoint leger, sans authentification ni acces DB
+              port: http              # Reference le port nomme "http"
+            failureThreshold: 30      # 30 x 2s = 60s maximum pour demarrer
+            periodSeconds: 2          # Verifie toutes les 2 secondes
+          readinessProbe:             # Si echec : le pod est retire du Service (pas de redemarrage)
+            httpGet:
+              path: /healthz          # Endpoint leger : verifie que le processus est pret
+              port: http
+            initialDelaySeconds: 0    # La startupProbe retarde deja la premiere verification
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3       # 3 echecs consecutifs avant retrait du trafic
+          livenessProbe:              # Si echec : le conteneur est redemarre (processus bloque)
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            preStop:                  # Avant SIGTERM : laisse le temps a l'ingress de retirer le pod
+              exec:
+                command: ["sleep", "5"]   # 5 secondes de grace pour finir les requetes en cours
+          resources:
+            requests:                 # Garantie de ressources pour le scheduling
+              cpu: 250m               # 0,25 CPU
+              memory: 256Mi           # 256 Mo (adaptez a votre application Symfony)
+            limits:
+              cpu: 500m               # 0,5 CPU
+              memory: 512Mi           # 512 Mo : au-dela, le conteneur est tue (OOMKilled)
+          securityContext:            # Contexte de securite du conteneur
+            allowPrivilegeEscalation: false   # Pas de montee de privileges (setuid interdit)
+            readOnlyRootFilesystem: true      # Racine en lecture seule : bloque l'ecriture d'un attaquant
+            capabilities:
+              drop: ["ALL"]           # Aucune capability Linux reservee
+          volumeMounts:               # Volumes inscriptibles necessaires en lecture seule racine
+            - name: cache             # Volume pour le cache Symfony
+              mountPath: /var/www/html/var/cache   # Repertoire de cache (compilateur Twig, conteneurs DI...)
+            - name: logs              # Volume pour les journaux
+              mountPath: /var/www/html/var/log     # Repertoire des logs applicatifs
+            - name: tmp               # Volume temporaire
+              mountPath: /tmp         # Necessaire a PHP (uploads, sessions fichiers...)
+      volumes:                        # Declaration des volumes du pod
+        - name: cache
+          emptyDir: {}                # Volume ephemere : purge naturellement au redemarrage (cache = jetable)
+        - name: logs
+          emptyDir: {}                # Ephemere : en prod, centralisez via stdout vers un agregateur (ELK, Loki...)
+        - name: tmp
+          emptyDir: {}                # Ephemere : nettoye a chaque redemarrage du pod
+
+---
+# ============================================================================
+# 8. SYMFONY : SERVICE (ClusterIP)
+# ============================================================================
+# Point d'entree reseau interne stable devant les 2 pods de l'application.
+apiVersion: v1                        # Version d'API core pour un Service
+kind: Service                         # Type d'objet : abstraction reseau
+metadata:
+  name: symfony-app                   # Nom DNS interne : symfony-app.symfony-app.svc.cluster.local
+  namespace: symfony-app
+  labels:
+    app.kubernetes.io/name: symfony
+    app.kubernetes.io/part-of: symfony-app
+spec:
+  type: ClusterIP                     # Interne au cluster : l'exposition externe passe par l'Ingress
+  selector:
+    app.kubernetes.io/name: symfony   # Cible les pods du Deployment ci-dessus
+  ports:
+    - name: http                      # Nom du port
+      port: 80                        # Port expose par le Service
+      targetPort: http                # Port nomme du conteneur (8080)
+
+---
+# ============================================================================
+# 9. SYMFONY : GATEWAY API (exposition HTTPS)
+# ============================================================================
+# L'API Ingress (networking.k8s.io/v1) reste supportee mais elle est figee
+# ("feature-frozen") et le controleur ingress-nginx est retire depuis fin 2025 :
+# la Gateway API est le standard recommande par le projet Kubernetes.
+# Prerequis :
+#   - installer les CRD de la Gateway API sur le cluster (une seule fois) :
+#     kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.3.0/standard-install.yaml
+#   - disposer d'un controleur conforme installe (Envoy Gateway, Cilium,
+#     Traefik, Kong, Istio...) : le gatewayClassName ci-dessous en depend.
+apiVersion: gateway.networking.k8s.io/v1   # Version GA de la Gateway API
+kind: GatewayClass                        # Definit le type de controleur utilise
+metadata:
+  name: envoy-gateway                     # Nom de la classe referencee par le Gateway
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller   # Identifiant du controleur (a adapter : Cilium, Traefik, Kong...)
+
+---
+apiVersion: gateway.networking.k8s.io/v1  # Version GA de la Gateway API
+kind: Gateway                             # Point d'entree reseau du cluster (remplace le role de l'Ingress)
+metadata:
+  name: symfony-gateway                   # Nom du Gateway
+  namespace: symfony-app
+  labels:
+    app.kubernetes.io/part-of: symfony-app
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod   # Emission automatique du certificat TLS par cert-manager
+spec:
+  gatewayClassName: envoy-gateway         # Reference la GatewayClass definie ci-dessus
+  listeners:                              # Points d'ecoute du Gateway
+    - name: http                          # Ecoute HTTP : sert uniquement a rediriger vers HTTPS
+      port: 80
+      protocol: HTTP
+      allowedRoutes:                      # Quelles HTTPRoute peuvent se rattacher
+        namespaces:
+          from: Same                      # Uniquement le namespace du Gateway
+    - name: https                         # Ecoute HTTPS principale
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate                   # TLS termine au niveau du Gateway (mode standard)
+        certificateRefs:
+          - kind: Secret                  # Secret stockant le certificat (genere par cert-manager)
+            name: symfony-app-tls
+      allowedRoutes:
+        namespaces:
+          from: Same                      # Uniquement le namespace du Gateway
+
+---
+apiVersion: gateway.networking.k8s.io/v1  # Version GA de la Gateway API
+kind: HTTPRoute                           # Regle de routage : rattache le Service au Gateway
+metadata:
+  name: symfony-app                       # Nom de la route
+  namespace: symfony-app
+  labels:
+    app.kubernetes.io/part-of: symfony-app
+spec:
+  parentRefs:
+    - name: symfony-gateway               # Se rattache au Gateway defini ci-dessus
+      sectionName: https                  # Uniquement via le listener "https" (le listener http sert a la redirection)
+  hostnames:
+    - mon-application.example.com         # Nom de domaine public de l'application
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix             # Correspondance par prefixe d'URL
+            value: /                     # Toutes les URL
+      backendRefs:
+        - name: symfony-app              # Service cible (section 8)
+          port: 80                       # Port du Service
+          weight: 1                      # Poids de repartition (utile pour un canary : deux backends avec des poids differents)
+
+---
+# ============================================================================
+# 10. CRONJOB : batch quotidien
+# ============================================================================
+# Execute un batch Symfony (commande console) a heure fixe.
+# Bonnes pratiques : concurrencyPolicy Forbid (pas de chevauchement),
+# restartPolicy Never (un job echoue reste echoue), ressources et securite
+# identiques au conteneur applicatif.
+apiVersion: batch/v1                  # Version d'API batch pour un CronJob
+kind: CronJob                         # Type d'objet : tache planifiee (comme cron)
+metadata:
+  name: symfony-batch                 # Nom du CronJob
+  namespace: symfony-app
+  labels:
+    app.kubernetes.io/name: symfony
+    app.kubernetes.io/part-of: symfony-app
+spec:
+  schedule: "0 2 * * *"               # Planification cron : tous les jours a 02h00 (fuseau du cluster : passez en UTC)
+  timeZone: "Europe/Paris"            # Fuseau horaire explicite (Kubernetes 1.27+) : evite les ambiguites
+  concurrencyPolicy: Forbid           # Interdit 2 executions simultanees : la precedente doit etre terminee
+  startingDeadlineSeconds: 3600       # Si l'heure de lancement est ratee de plus d'1 h, l'execution est ignoree
+  successfulJobsHistoryLimit: 3       # Conserve 3 Jobs reussis pour audit
+  failedJobsHistoryLimit: 3           # Conserve 3 Jobs en echec pour diagnostic
+  suspend: false                      # false : le CronJob est actif (mettre true pour le desactiver sans le supprimer)
+  jobTemplate:                        # Gabarit du Job cree a chaque declenchement
+    spec:
+      backoffLimit: 2                 # Maximum 2 relances en cas d'echec du conteneur
+      activeDeadlineSeconds: 3600     # Le batch est abandonne s'il dure plus d'1 h (evite les jobs zombies)
+      completions: 1                  # Un seul pod doit terminer avec succes
+      parallelism: 1                  # Un seul pod a la fois
+      template:                       # Gabarit du pod execute
+        metadata:
+          labels:
+            app.kubernetes.io/name: symfony   # Meme label que l'application : requis par la NetworkPolicy (section 11)
+        spec:
+          restartPolicy: Never        # Obligatoire pour un Job : Kubernetes relance via backoffLimit, pas le kubelet
+          serviceAccountName: symfony-app   # Meme identite restreinte que l'application
+          automountServiceAccountToken: false   # Pas d'acces a l'API Kubernetes
+          securityContext:            # Meme durcissement que l'application
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+          containers:
+            - name: batch             # Conteneur du batch
+              image: registry.example.com/symfony-app:1.0.0   # MEME image et MEME version que le Deployment : coherence garantie
+              imagePullPolicy: IfNotPresent
+              command: ["php", "bin/console", "app:batch"]   # Remplacez app:batch par le nom reel de votre commande Symfony
+              envFrom:                # Meme configuration non sensible que l'application
+                - configMapRef:
+                    name: symfony-config
+              env:                    # Meme secrets que l'application
+                - name: APP_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: symfony-secret
+                      key: APP_SECRET
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: symfony-secret
+                      key: DATABASE_URL
+              resources:              # Le batch ne doit pas affamer l'application
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+                limits:
+                  cpu: "1"            # 1 CPU : les batchs sont souvent plus gourmands que le web
+                  memory: 512Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:           # Meme volumes inscriptibles que l'application
+                - name: cache
+                  mountPath: /var/www/html/var/cache
+                - name: logs
+                  mountPath: /var/www/html/var/log
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: cache
+              emptyDir: {}
+            - name: logs
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+
+---
+# ============================================================================
+# 11. NETWORKPOLICY : cloisonnement reseau
+# ============================================================================
+# Par defaut, tout pod peut joindre tout pod. Cette politique restreint l'acces
+# a PostgreSQL aux seuls pods portes le label app.kubernetes.io/name: symfony
+# (Deployment et CronJob), sur le port 5432 uniquement.
+apiVersion: networking.k8s.io/v1      # Version d'API networking
+kind: NetworkPolicy                   # Type d'objet : regles de flux reseau
+metadata:
+  name: postgres-allow-symfony-only   # Nom explicite de la politique
+  namespace: symfony-app
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres   # S'applique aux pods PostgreSQL
+  policyTypes:
+    - Ingress                          # Contrôle uniquement le trafic entrant
+  ingress:
+    - from:
+        - podSelector:                 # Sources autorisees : pods du meme namespace
+            matchLabels:
+              app.kubernetes.io/name: symfony   # Application web et batch uniquement
+      ports:
+        - protocol: TCP                # Protocole TCP
+          port: 5432                   # Port PostgreSQL uniquement
+

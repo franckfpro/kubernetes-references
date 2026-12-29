@@ -237,6 +237,7 @@ spec:
 # 8. SERVICE LOADBALANCER MOODLE : exposition publique sur OVHcloud MKS
 #    Remplace le service NodePort (30080) pour déclencher le provisionnement
 #    d'un Load Balancer public OVHcloud via le Cloud Controller Manager.
+#    /!\ Niveau TCP/UDP
 # ---------------------------------------------------------------------------
 apiVersion: v1                        # API "v1" : les Services font partie du cœur de Kubernetes
 kind: Service                         # Type d'objet : Service, point d'entrée réseau stable vers les Pods
