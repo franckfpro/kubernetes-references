@@ -1,13 +1,24 @@
-# kubectl create ns hello-app
-# kubectl apply -f hello.yml -n hello-app
+# kubectl apply -f hello.yml
 # kubectl get pods -n hello-app -l app=hello-world
 # kubectl get deploy -n hello-app -l app=hello-world
 # kubectl get services -n hello-app -l app=hello-world
 # kubectl get svc hello-world -n hello-app -o jsonpath='{.status.loadBalancer.ingress[].ip}'
+apiVersion: v1                        # Version de l'API Kubernetes pour un Namespace
+kind: Namespace                       # Type d'objet : un namespace
+metadata:
+  name: hello-app                   # Nom unique du namespace dans le cluster
+  labels:
+    app.kubernetes.io/part-of: hello-app   # Etiquette recommandee pour rattacher au projet
+  annotations:
+    confluence-url: "https://wiki.example.com/display/TEAM/Runbook"
+    ops: "contact@mail.com"
+    moe: "moe@mail.com"
+---
 apiVersion: v1
 kind: Service
 metadata:
   name: hello-world
+  namespace: hello-app
   labels:
     app: hello-world
 spec:
@@ -24,6 +35,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: hello-world-deployment
+  namespace: hello-app
   labels:
     app: hello-world
 spec:
