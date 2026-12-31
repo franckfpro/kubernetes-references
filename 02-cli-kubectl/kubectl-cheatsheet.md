@@ -70,6 +70,7 @@ kubectl get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.ph
 # Appliquer des manifests (méthode de référence)
 kubectl apply -f deployment.yaml
 kubectl apply -R -f ./manifests/
+kubectl apply --dry-run=server -f folder/ -R --prune
 kubectl diff -f deployment.yaml             # prévisualiser les changements
 
 # Générer un squelette sans créer

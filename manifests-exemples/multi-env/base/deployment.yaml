@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: publish-deployment
+  namespace: publish-app
+  labels:
+    app: publish
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: publish
+  template:
+    metadata:
+      labels:
+        app: publish
+    spec:
+      containers:
+      - name: publish
+        image: ghcr.io/franckfpro/publish-reference:1.0.0
+        ports:
+        - containerPort: 5000
+        env:
+        - name: ENV
+          valueFrom:
+            configMapKeyRef:
+              name: publish-config
+              key: ENV

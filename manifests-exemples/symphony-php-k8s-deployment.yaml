@@ -48,10 +48,22 @@
 #   - LimitRange
 #   - RBAC
 #
-# Installation de la partie Gateway
+# Installation de la partie Gateway :
 # kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.3.0/standard-install.yaml
 # Vérification
 # kubectl get crd | grep gateway.networking.k8s.io
+#
+# Validation :
+# kubectl apply --dry-run=client -f symphony-php-k8s-deployment.yaml
+# kubectl apply --dry-run=server -f symphony-php-k8s-deployment.yaml
+# kubectl diff                   -f symphony-php-k8s-deployment.yaml ; echo "code de sortie (1: changement, 0: identique) : $?"
+#
+# Installation :
+# kubectl apply                  -f symphony-php-k8s-deployment.yaml
+# kubectl rollout status deployment/symfony-app --timeout=90s
+#
+# Vérifications :
+#
 # ============================================================================
 
 # ============================================================================
