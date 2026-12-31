@@ -1,31 +1,22 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: publish-app-dev
+namespace: dev-publish-namespace
 resources:
 - ../../base
-patches:
-# Renommage du namespace (les objets Namespace ne sont pas touches par le champ "namespace:")
-- target:
-    kind: Namespace
-    name: publish-app
-  patch: |-
-    - op: replace
-      path: /metadata/name
-      value: publish-app-dev
-- target:
-    kind: ConfigMap
-    name: publish-config
-  patch: |-
-    - op: replace
-      path: /data/ENV
-      value: dev
-- target:
-    kind: Deployment
-    name: publish-deployment
-  patch: |-
-    - op: replace
-      path: /spec/replicas
-      value: 1
+namePrefix: dev-
+replicas:
+  - name: publish-deployment
+    count: 1
+labels:
+  - pairs:
+      env: dev
+    includeSelectors: true
+    includeTemplates: true
+configMapGenerator:
+  - name: publish-config
+    behavior: merge
+    literals:
+      - ENV=dev
 images:
-- name: ghcr.io/franckfpro/publish-reference
-  newTag: latest
+  - name: ghcr.io/franckfpro/publish-reference
+    newTag: latest

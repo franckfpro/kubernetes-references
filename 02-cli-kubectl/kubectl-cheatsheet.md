@@ -121,12 +121,16 @@ kubectl port-forward pod/mon-pod 5432:5432
 # Pod de diagnostic jetable avec shell et outils réseau
 kubectl run netcheck --rm -it --image=nicolaka/netshoot --restart=Never -- bash
 
-kubectl run test --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- http://<IP-d-un-pod>
+kubectl run tmp-net-test -n default --image=curlimages/curl --rm -it --restart=Never --rm -- curl -v --max-time 10 http://production-publish-loadbalancer.production-publish-namespace.svc.cluster.local/
 
-# Tests DNS et connectivité depuis ce Pod
-nslookup web.production.svc.cluster.local
-curl -v http://web.production:80
-nc -zv postgres 5432
+# Ou un shell interactif pour plusieurs tests :
+kubectl run tmp-net-test -n default --image=busybox:1.36 --rm -it --restart=Never -- sh
+# Résolution DNS
+nslookup production-publish-loadbalancer.production-publish-namespace.svc.cluster.local
+# Test HTTP via le FQDN
+wget -O- -T 10 http://production-publish-loadbalancer.production-publish-namespace.svc.cluster.local/
+# Test direct via le ClusterIP (même chose, contournement DNS)
+wget -O- -T 10 http://10.3.74.78/
 ```
 
 ## Rollouts et déploiements

@@ -1,9 +1,0 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: publish-config
-  namespace: publish-app
-  labels:
-    app: publish
-data:
-  ENV: "production"    # Valeur par defaut, remplacee par chaque overlay

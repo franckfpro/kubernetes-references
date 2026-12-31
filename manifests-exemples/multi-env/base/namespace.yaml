@@ -1,9 +1,9 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: publish-app
+  name: publish-namespace
   labels:
-    app.kubernetes.io/part-of: publish-app
+    app.kubernetes.io/part-of: publish
   annotations:
     confluence-url: "https://github.com/franckfpro/publish-reference"
     ops: "contact@mail.com"

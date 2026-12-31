@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: publish-loadbalancer
-  namespace: publish-app
+  namespace: publish-namespace
   labels:
     app: publish
 spec:

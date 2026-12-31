@@ -5,16 +5,16 @@ kubectl apply -k overlays/rec
 kubectl apply -k overlays/prod
 
 # Verification (exemple en dev)
-kubectl get pods -n hello-app-dev -l app=hello-world
-kubectl get deploy -n hello-app-dev -l app=hello-world
-kubectl get services -n hello-app-dev -l app=hello-world
-kubectl get svc hello-world -n hello-app-dev -o jsonpath='{.status.loadBalancer.ingress[].ip}'
+kubectl get pods -n publish-namespace-dev -l app=publish
+kubectl get deploy -n publish-namespace-dev -l app=publish
+kubectl get services -n publish-namespace-dev -l app=publish
+kubectl get svc dev-publish-loadbalancer -n publish-namespace-dev -o jsonpath='{.status.loadBalancer.ingress[].ip}'
 
 # Verification de la valeur de ENV dans le ConfigMap
-kubectl get configmap hello-world-config -n hello-app-dev -o jsonpath='{.data.ENV}'
+kubectl get configmap publish-config -n publish-namespace-dev -o jsonpath='{.data.ENV}'
 
 # Verification de la variable injectee dans le pod
-kubectl get deploy hello-world-deployment -n hello-app-dev \
+kubectl get deploy publish-deployment -n publish-namespace-dev \
   -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="ENV")].valueFrom.configMapKeyRef.name}'
 
 # Apercu du rendu sans appliquer

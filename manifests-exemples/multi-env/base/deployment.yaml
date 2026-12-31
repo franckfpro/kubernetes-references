@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: publish-deployment
-  namespace: publish-app
+  namespace: publish-namespace
   labels:
     app: publish
 spec:
@@ -20,9 +20,7 @@ spec:
         image: ghcr.io/franckfpro/publish-reference:1.0.0
         ports:
         - containerPort: 5000
-        env:
-        - name: ENV
-          valueFrom:
-            configMapKeyRef:
-              name: publish-config
-              key: ENV
+# envFrom si tu veux exposer tout le ConfigMap ; choisis env/configMapKeyRef pour ne prendre que certaines clés ou maîtriser les noms des variables
+        envFrom:
+        - configMapRef:
+            name: publish-config
