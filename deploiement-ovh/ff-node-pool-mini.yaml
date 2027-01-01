@@ -1,0 +1,17 @@
+# https://docs.ovhcloud.com/fr/guides/public-cloud/containers-orchestration/managed-kubernetes/managing-nodes#cr%C3%A9er-un-pool-de-n%C5%93uds
+apiVersion: kube.cloud.ovh.com/v1alpha1
+kind: NodePool
+metadata:
+  name: ff-mini
+spec:
+  antiAffinity: false
+  autoscale: false
+  autoscaling:
+    scaleDownUnneededTimeSeconds: 600
+    scaleDownUnreadyTimeSeconds: 1200
+    scaleDownUtilizationThreshold: "0.5"
+  desiredNodes: 1
+  flavor: b2-7
+  maxNodes: 100
+  minNodes: 1
+  monthlyBilled: false
