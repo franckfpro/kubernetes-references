@@ -27,6 +27,7 @@ charts/
 .tmp/
 .DS_Store
 Thumbs.db
+02-cli-kubectl/helm
 
 # Éditeurs
 .vscode/
@@ -37,4 +38,3 @@ Thumbs.db
 
 # Journaux
 *.log
-
